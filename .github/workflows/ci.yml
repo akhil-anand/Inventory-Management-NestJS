@@ -1,0 +1,58 @@
+name: Verify and publish
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      HUSKY: "0"
+      LOG_LEVEL: silent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: |
+          npm run setup
+          docker compose up -d --wait db
+          npm ci
+          npm run generate
+          npm run migrate
+          npm run seed
+          npm run lint
+          npm run format:check
+          npm audit
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p coverage
+          npm run coverage | tee coverage/report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+      - run: |
+          docker compose up --build -d --wait --wait-timeout 120
+          curl --fail http://localhost:3400/health
+      - name: Publish the tested image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag "$(docker compose images -q app)" "$image:$GITHUB_SHA"
+          if ! docker push "$image:$GITHUB_SHA"; then
+            echo "::error::Push to $image failed. For access denied, check Package settings > Manage Actions access and grant $GITHUB_REPOSITORY Write access."
+            exit 1
+          fi
+          docker tag "$image:$GITHUB_SHA" "$image:latest"
+          docker push "$image:latest"
+      - if: always()
+        run: docker compose down -v

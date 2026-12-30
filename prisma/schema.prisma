@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  sku          String     @id @db.VarChar(40)
+  name         String     @db.VarChar(120)
+  reorderPoint Int        @default(0)
+  balances     Balance[]
+  movements    Movement[]
+}
+
+model Warehouse {
+  code     String     @id @db.VarChar(40)
+  name     String     @db.VarChar(120)
+  balances Balance[]
+  incoming Movement[] @relation("Incoming")
+  outgoing Movement[] @relation("Outgoing")
+}
+
+model Balance {
+  sku       String    @db.VarChar(40)
+  warehouse String    @db.VarChar(40)
+  quantity  Int       @default(0)
+  product   Product   @relation(fields: [sku], references: [sku])
+  location  Warehouse @relation(fields: [warehouse], references: [code], onDelete: Restrict)
+
+  @@id([sku, warehouse])
+  @@index([warehouse, sku])
+}
+
+model Movement {
+  id          Int        @id @default(autoincrement())
+  requestId   String     @unique @db.Uuid
+  actor       String
+  sku         String     @db.VarChar(40)
+  source      String?    @db.VarChar(40)
+  destination String?    @db.VarChar(40)
+  quantity    Int
+  createdAt   DateTime   @default(now())
+  product     Product    @relation(fields: [sku], references: [sku])
+  from        Warehouse? @relation("Outgoing", fields: [source], references: [code], onDelete: Restrict)
+  to          Warehouse? @relation("Incoming", fields: [destination], references: [code], onDelete: Restrict)
+
+  @@index([sku, id])
+  @@index([source, id])
+  @@index([destination, id])
+}

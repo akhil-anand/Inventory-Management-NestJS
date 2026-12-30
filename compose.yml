@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: inventory
+    ports:
+      - "127.0.0.1:${DB_PORT:-55447}:5432"
+    volumes:
+      - inventorydata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build:
+      context: .
+      target: build
+    environment:
+      DATABASE_URL: postgresql://inventory:${POSTGRES_PASSWORD}@db:5432/inventory
+    command: ["npm", "run", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    build:
+      context: .
+      labels:
+        org.opencontainers.image.source: "https://github.com/${GITHUB_REPOSITORY:-akhil-anand/Inventory-Management-NestJS}"
+    environment:
+      DATABASE_URL: postgresql://inventory:${POSTGRES_PASSWORD}@db:5432/inventory
+      PORT: 3000
+      PUBLIC_PORT: ${PORT:-3400}
+      API_KEYS: ${API_KEYS:?run npm run setup}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ORIGIN: ${ORIGIN:-http://localhost:5173}
+    ports:
+      - "${PORT:-3400}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  inventorydata: {}
